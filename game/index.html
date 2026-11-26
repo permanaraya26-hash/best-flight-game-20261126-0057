@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>SKYFERRY — Island Courier Flights</title>
+<style>
+  :root {
+    --ink: #fff3dd; --muted: #ffd9a0; --panel: rgba(20, 12, 34, 0.78);
+    --hairline: rgba(255, 190, 110, 0.45); --accent: #ffb347; --good: #7ddc7d;
+    --bad: #ff6b5e; --font-ui: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-readout: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #241433; color: var(--ink); font-family: var(--font-ui); }
+  #scene { position: fixed; inset: 0; display: block; touch-action: none; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .panel { background: var(--panel); border: 1px solid var(--hairline); border-radius: 10px; backdrop-filter: blur(2px); }
+  #readouts { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
+  .ro { padding: 8px 14px; text-align: center; min-width: 108px; }
+  .ro .lbl { font-size: 10px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+  .ro .val { font-family: var(--font-readout); font-size: 24px; font-weight: 700; line-height: 1.1; text-shadow: 0 0 12px rgba(255, 179, 71, 0.55); }
+  .ro .unit { font-size: 11px; color: var(--muted); font-family: var(--font-readout); }
+  #missionCard { position: absolute; top: 12px; left: 12px; padding: 10px 14px; max-width: 300px; }
+  #missionCard h2 { margin: 0 0 2px; font-size: 15px; letter-spacing: 0.5px; }
+  #missionCard .sub { font-size: 12px; color: var(--muted); }
+  #missionCard .obj { margin-top: 6px; font-size: 13px; line-height: 1.35; }
+  #missionCard .prog { margin-top: 6px; font-family: var(--font-readout); font-size: 12px; color: var(--accent); }
+  #fuelBox { position: absolute; top: 12px; right: 12px; padding: 10px 14px; width: 190px; }
+  #fuelBox .lbl { font-size: 10px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+  .bar { height: 10px; border-radius: 5px; background: rgba(255,255,255,0.14); overflow: hidden; margin: 4px 0 8px; }
+  .bar > i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #ffb347, #ff7a3d); }
+  #fuelBar > i { background: linear-gradient(90deg, #7ddc7d, #ffb347); }
+  #fuelBar.low > i { background: #ff6b5e; }
+  #thrBar > i { background: linear-gradient(90deg, #5ec8e8, #ffb347); }
+  #scoreBox { font-family: var(--font-readout); font-size: 12px; color: var(--ink); }
+  #scoreBox b { color: var(--accent); }
+  #instruments { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 6px; }
+  #instruments canvas { display: block; border-radius: 6px; }
+  #banner { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); text-align: center; opacity: 0; transition: opacity 0.3s; }
+  #banner.show { opacity: 1; }
+  #banner .big { font-size: 34px; font-weight: 800; letter-spacing: 2px; text-shadow: 0 2px 18px rgba(0,0,0,0.7); }
+  #banner .small { font-size: 15px; color: var(--muted); margin-top: 4px; text-shadow: 0 1px 8px rgba(0,0,0,0.8); }
+  #toast { position: absolute; bottom: 128px; left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px; padding: 7px 14px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+  #toast.show { opacity: 1; }
+  #hint { position: absolute; bottom: 10px; left: 12px; font-size: 11.5px; color: var(--muted); line-height: 1.5; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+  #hint b { color: var(--ink); }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(16, 8, 28, 0.55); pointer-events: auto; z-index: 5; }
+  .overlay[hidden] { display: none; }
+  .card { background: rgba(24, 13, 40, 0.94); border: 1px solid var(--hairline); border-radius: 16px; padding: 18px 26px; width: min(680px, 92vw); max-height: 92vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+  .card h1 { margin: 0; font-size: 32px; letter-spacing: 3px; }
+  .card h1 span { color: var(--accent); }
+  .card .tag { color: var(--muted); margin: 4px 0 14px; font-size: 14px; }
+  .card h3 { margin: 10px 0 6px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  .pick { display: grid; gap: 6px; }
+  .pick button { text-align: left; background: rgba(255,255,255,0.06); border: 1px solid var(--hairline); color: var(--ink); border-radius: 10px; padding: 7px 12px; font-size: 14px; cursor: pointer; font-family: var(--font-ui); }
+  .pick button:hover, .pick button.sel { border-color: var(--accent); background: rgba(255, 179, 71, 0.16); }
+  .pick button .t { font-weight: 700; }
+  .pick button .d { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+  .row { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  .btn { background: var(--accent); color: #241105; border: none; border-radius: 10px; padding: 12px 22px; font-size: 16px; font-weight: 800; cursor: pointer; letter-spacing: 1px; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--hairline); }
+  .keys { font-size: 12.5px; color: var(--muted); line-height: 1.7; columns: 2; }
+  .keys b { color: var(--ink); }
+  #endStats { font-family: var(--font-readout); font-size: 14px; line-height: 1.8; margin: 10px 0; }
+  #endStats b { color: var(--accent); }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="SKYFERRY: fly a courier plane between volcanic islands at sunset"></canvas>
+<div id="hud">
+  <div id="readouts">
+    <div class="ro panel"><div class="lbl">Altitude</div><div class="val"><span id="altVal">0</span> <span class="unit">FT</span></div></div>
+    <div class="ro panel"><div class="lbl">Speed</div><div class="val"><span id="spdVal">0</span> <span class="unit">KT</span></div></div>
+    <div class="ro panel"><div class="lbl">Heading</div><div class="val"><span id="hdgVal">000</span><span class="unit">°</span></div></div>
+  </div>
+  <div id="missionCard" class="panel">
+    <h2 id="missionName">SKYFERRY</h2>
+    <div class="sub" id="missionSub">Island courier service — sunset shift</div>
+    <div class="obj" id="missionObj">Pick a mission and fly.</div>
+    <div class="prog" id="missionProg"></div>
+  </div>
+  <div id="fuelBox" class="panel">
+    <div class="lbl">Fuel</div>
+    <div class="bar" id="fuelBar"><i style="width:100%"></i></div>
+    <div class="lbl">Throttle</div>
+    <div class="bar" id="thrBar"><i style="width:0%"></i></div>
+    <div id="scoreBox">SCORE <b id="scoreVal">0</b> &nbsp;·&nbsp; REP <b id="repVal">★★★☆☆</b> &nbsp;·&nbsp; <span id="windVal">WIND 12 KT</span></div>
+  </div>
+  <div id="instruments" class="panel"><canvas id="gauges" width="420" height="96"></canvas></div>
+  <div id="banner"><div class="big" id="bannerBig"></div><div class="small" id="bannerSmall"></div></div>
+  <div id="toast"></div>
+  <div id="hint"><b>W/S</b> throttle &nbsp;·&nbsp; <b>↑/↓</b> pitch &nbsp;·&nbsp; <b>←/→</b> bank &amp; turn &nbsp;·&nbsp; <b>mouse drag</b> steer &nbsp;·&nbsp; <b>G</b> gear &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>R</b> restart</div>
+</div>
+
+<div id="titleScreen" class="overlay">
+  <div class="card">
+    <h1>SKY<span>FERRY</span></h1>
+    <div class="tag">Island courier flights at sunset — 5 missions · 3 aircraft · one volcanic archipelago. Fly the parcels, mind the fuel, land like you mean it.</div>
+    <h3>1 · Choose a mission</h3>
+    <div class="pick" id="missionPick"></div>
+    <h3>2 · Choose an aircraft</h3>
+    <div class="pick" id="craftPick" style="grid-template-columns: repeat(3, 1fr);"></div>
+    <h3>Controls</h3>
+    <div class="keys">
+      <div><b>W / S</b> — throttle up / down</div>
+      <div><b>↑ / ↓</b> — pitch nose up / down</div>
+      <div><b>← / →</b> — bank &amp; turn</div>
+      <div><b>Mouse drag</b> — steer gently</div>
+      <div><b>G</b> — landing gear</div>
+      <div><b>P</b> — pause &nbsp; <b>R</b> — restart flight</div>
+      <div><b>Esc</b> — back to this menu</div>
+      <div><b>M</b> — next mission</div>
+    </div>
+    <div class="row">
+      <button class="btn" id="flyBtn">FLY ✈</button>
+      <button class="btn ghost" id="howBtn">How scoring works</button>
+    </div>
+    <div class="tag" id="howText" hidden style="margin-top:12px; line-height:1.55;">Rings <b style="color:var(--ink)">+100</b> each · smooth landing <b style="color:var(--ink)">+250</b> · gentle touchdown &amp; fuel left over earn a time bonus. Hard impacts damage the airframe; a stall drops the nose. Land on a runway (or calm water in the amphibian) to refuel and finish the sortie. Reputation stars grow with clean flights.</div>
+  </div>
+</div>
+
+<div id="endScreen" class="overlay" hidden>
+  <div class="card">
+    <h1 id="endTitle">LANDED</h1>
+    <div class="tag" id="endSub"></div>
+    <div id="endStats"></div>
+    <div class="row">
+      <button class="btn" id="againBtn">FLY AGAIN</button>
+      <button class="btn ghost" id="menuBtn">MISSIONS</button>
+    </div>
+  </div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
